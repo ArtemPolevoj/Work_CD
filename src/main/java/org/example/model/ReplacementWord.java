@@ -41,34 +41,22 @@ public class ReplacementWord {
             String nameFile = file.getName();
 
             try (XWPFDocument workbook = new XWPFDocument(new FileInputStream(file))) {
-                // Замена в обычных параграфах документа
+                // 1. Обычные параграфы документа
                 for (XWPFParagraph paragraph : workbook.getParagraphs()) {
                     amount += processParagraphRuns(paragraph);
                 }
 
-                // Замена в таблицах
-                for (XWPFTable table : workbook.getTables()) {
-                    for (XWPFTableRow row : table.getRows()) {
-                        for (XWPFTableCell cell : row.getTableCells()) {
-                            for (XWPFParagraph cellParagraph : cell.getParagraphs()) {
-                                amount += processParagraphRuns(cellParagraph);
-                            }
-                        }
-                    }
-                }
+                // 2. Таблицы в теле документа (включая вложенные)
+                amount += processTables(workbook.getTables());
 
-                // Замена в верхних колонтитулах
+                // 3. Верхние колонтитулы (параграфы + таблицы внутри них)
                 for (XWPFHeader header : workbook.getHeaderList()) {
-                    for (XWPFParagraph headerParagraph : header.getListParagraph()) {
-                        amount += processParagraphRuns(headerParagraph);
-                    }
+                    amount += processHeaderFooter(header);
                 }
 
-                // Замена в нижних колонтитулах
+                // 4. Нижние колонтитулы (параграфы + таблицы внутри них)
                 for (XWPFFooter footer : workbook.getFooterList()) {
-                    for (XWPFParagraph footerParagraph : footer.getListParagraph()) {
-                        amount += processParagraphRuns(footerParagraph);
-                    }
+                    amount += processHeaderFooter(footer);
                 }
 
                 try (FileOutputStream writeFile = new FileOutputStream(file)) {
@@ -164,4 +152,31 @@ public class ReplacementWord {
             replace();
         }
     }
+
+    // Обход колонтитула (верхнего или нижнего): параграфы + таблицы внутри
+    private int processHeaderFooter(XWPFHeaderFooter hf) {
+        int count = 0;
+        for (XWPFParagraph p : hf.getParagraphs()) {
+            count += processParagraphRuns(p);
+        }
+        count += processTables(hf.getTables());
+        return count;
+    }
+
+    // Обход таблиц с поддержкой вложенных таблиц
+    private int processTables(List<XWPFTable> tables) {
+        int count = 0;
+        for (XWPFTable table : tables) {
+            for (XWPFTableRow row : table.getRows()) {
+                for (XWPFTableCell cell : row.getTableCells()) {
+                    for (XWPFParagraph p : cell.getParagraphs()) {
+                        count += processParagraphRuns(p);
+                    }
+                    count += processTables(cell.getTables()); // вложенные таблицы
+                }
+            }
+        }
+        return count;
+    }
+
 }
