@@ -93,19 +93,63 @@ public class ReplacementWord {
 
     // Логика замены в параграфах (работает и для основного текста, и для таблиц, и для колонтитулов)
     private int processParagraphRuns(XWPFParagraph paragraph) {
-        int count = 0;
         List<XWPFRun> runs = paragraph.getRuns();
         if (runs == null || runs.isEmpty()) {
-            return count;
+            return 0;
         }
 
-        for (XWPFRun run : runs) {
-            String text = run.text();
-            if (text != null && text.contains(worldReplace)) {
-                count++;
-                text = text.replaceAll(worldReplace, worldReplacement);
-                run.setText(text, 0);
+        int count = 0;
+        int scanFrom = 0; // позиция в текущем тексте параграфа, с которой продолжаем поиск
+
+        while (true) {
+            // 1. Склеиваем тексты всех ранов и запоминаем, где начинается каждый
+            StringBuilder full = new StringBuilder();
+            List<Integer> start = new ArrayList<>();
+            for (XWPFRun run : runs) {
+                start.add(full.length());
+                String t = run.text();
+                full.append(t == null ? "" : t);
             }
+            start.add(full.length());
+            String text = full.toString();
+
+            // 2. Ищем совпадение по всему тексту параграфа
+            int idx = text.indexOf(worldReplace, scanFrom);
+            if (idx < 0) {
+                break;
+            }
+            count++;
+            int end = idx + worldReplace.length();
+
+            // 3. Находим раны, которые затронуло совпадение
+            int first = -1, last = -1;
+            for (int i = 0; i < runs.size(); i++) {
+                if (start.get(i) <= idx && idx < start.get(i + 1)) {
+                    first = i;
+                }
+                if (start.get(i) < end && end <= start.get(i + 1)) {
+                    last = i;
+                }
+            }
+
+            // 4. Склеиваем текст этих ранов, делаем замену и раскладываем обратно
+            StringBuilder merged = new StringBuilder();
+            for (int i = first; i <= last; i++) {
+                merged.append(runs.get(i).text() == null ? "" : runs.get(i).text());
+            }
+            int relIdx = idx - start.get(first);
+            int relEnd = relIdx + worldReplace.length();
+            String newText = merged.substring(0, relIdx)
+                    + worldReplacement
+                    + merged.substring(relEnd);
+
+            runs.get(first).setText(newText, 0);
+            for (int i = first + 1; i <= last; i++) {
+                runs.get(i).setText("", 0);
+            }
+
+            // 5. Продолжаем поиск уже по обновлённому тексту
+            scanFrom = idx + worldReplacement.length();
         }
         return count;
     }
